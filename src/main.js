@@ -2,27 +2,27 @@ import * as THREE from 'three';
 import {$,showError,clamp,mod} from './core/utils.js';
 import {bus} from './core/bus.js';
 import {settings,saveSettings,IS_TOUCH} from './core/settings.js';
-import {STEP,H,DAY_LENGTH} from './core/constants.js';
-import {B,BLOCKS,PLACEABLE,containerOf} from './data/blocks.js';
-import {itemDef,makeStack,isTool,itemName,maxStack} from './data/items.js';
-import {initRenderer,scene,camera,renderer,resize} from './gfx/renderer.js';
-import {initAtlasTexture,TP,atlasTex} from './gfx/textures.js';
+import {STEP,DAY_LENGTH} from './core/constants.js';
+import {B} from './data/blocks.js';
+import {isTool,makeStack,maxStack} from './data/items.js';
+import {initRenderer,scene,camera,renderer} from './gfx/renderer.js';
+import {initAtlasTexture,TP} from './gfx/textures.js';
 import {initSky,updateSky,sky} from './gfx/sky.js';
-import {initParticles,updateParticles,spawnParticles} from './gfx/particles.js';
-import {initHand,setHandItem,updateHand,swingHand,setHandVisible,refreshHandMaterials} from './gfx/hand.js';
-import {world,initWorld,getBlock,setBlock,updateChunks,buildArea,clearWorld,applyEdits,raycast} from './world/world.js';
-import {initBlockEntities,tickBlockEntities,clearBE,createBE,getBE} from './world/blockentities.js';
+import {initParticles,updateParticles} from './gfx/particles.js';
+import {initHand,setHandItem,updateHand,swingHand,setHandVisible} from './gfx/hand.js';
+import {world,initWorld,getBlock,updateChunks,buildArea,clearWorld,applyEdits} from './world/world.js';
+import {initBlockEntities,tickBlockEntities,clearBE} from './world/blockentities.js';
 import {initDrops,updateDrops,spawnDrop,clearDrops,dropCount} from './world/drops.js';
 import {player,pstate,stepPlayer,findSpawn,resetPlayerMotion,groundHeight} from './player/player.js';
-import {initControls,input,pollInput,requestLock,exitLock,isLocked,clearKeys,touchMineTick} from './player/controls.js';
-import {initInteract,updateInteract,useTarget,pickBlock,resetInteract,currentTarget} from './player/interact.js';
-import {inv,selected,setSelected,addItem,clearInv,changed,countOf,consume,serialize as invSerialize} from './inventory/inventory.js';
+import {initControls,input,pollInput,requestLock,exitLock,clearKeys,touchMineTick} from './player/controls.js';
+import {initInteract,updateInteract,useTarget,pickBlock,resetInteract} from './player/interact.js';
+import {inv,selected,setSelected,addItem,clearInv,changed,countOf} from './inventory/inventory.js';
 import {initInventoryUI,openInventory,closeInventory,isOpen as invOpen,render as renderInv} from './inventory/ui.js';
-import {returnCraftItems,setCraftSize} from './inventory/crafting.js';
-import {initHUD,refreshHotbar,refreshHearts,refreshHUDIcons,refreshIcons,showItemName,pulseSlot,toast,hurtFlash,updateHints,resetHints,showHint,refreshClock,refreshDebug,refreshResources} from './ui/hud.js';
+import {setCraftSize} from './inventory/crafting.js';
+import {initHUD,refreshHotbar,refreshHearts,refreshIcons,showItemName,pulseSlot,toast,hurtFlash,updateHints,resetHints,showHint,refreshClock,refreshDebug,refreshResources} from './ui/hud.js';
 import {initChat,addChat,openChat,isOpen as chatOpen,clearChat} from './ui/chat.js';
 import {initScreens,showScreen,setLoad,refreshModeButtons,updateContinue,setPauseInfo,setDeathStats,setSoundIcon,checkAch,renderAch} from './ui/screens.js';
-import {Audio,PackMusic} from './assets/audio.js';
+import {Audio} from './assets/audio.js';
 import {AssetPack,initPackUI} from './assets/pack.js';
 import {Net,initNetUI} from './net/net.js';
 import {saveGame,loadSave,applySave} from './save.js';
@@ -121,7 +121,6 @@ function dropSelected(all){
   changed();Audio.pop();
 }
 
-/* ---------- wiring ---------- */
 function wire(){
   bus.on('toast',toast);
   bus.on('hurt',hurtFlash);
@@ -160,13 +159,18 @@ function wire(){
   bus.on('chat:send',msg=>{Net.sendChat(msg);addChat(Net.myName,msg,Net.myColor)});
   bus.on('open-container',(type,x,y,z)=>{exitLock();clearKeys();openInventory(type,x,y,z)});
   bus.on('ui-open',()=>{setState('inventory');exitLock()});
-  bus.on('ui-close',()=>{if(S.state==='inventory'){if(IS_TOUCH){setState('playing');showScreen(null)}else{setState('starting');showScreen(null);requestLock()}}});
+  bus.on('ui-close',()=>{
+    if(S.state==='inventory'){
+      if(IS_TOUCH){setState('playing');showScreen(null)}
+      else{setState('starting');showScreen(null);requestLock()}
+    }
+  });
   bus.on('escape',()=>{
-    if(chatOpen()){return}
+    if(chatOpen())return;
     if(invOpen()){closeInventory();return}
     if(S.state==='overlay'){closeOverlay();return}
     if(S.state==='playing'||S.state==='starting'){pauseGame();return}
-    if(S.state==='paused'){resumeGame();return}
+    if(S.state==='paused')resumeGame();
   });
   bus.on('canvas:click',()=>{if(S.state==='starting'&&!IS_TOUCH)requestLock()});
   bus.on('lock',locked=>{
@@ -263,7 +267,25 @@ function initScreenHandlers(){
   });
 }
 
-/* ---------- loop ---------- */
+let menuAng=0;
+function updateCamera(dt){
+  if(S.state==='menu'||S.state==='loading'||S.state==='boot'){
+    menuAng+=dt*.05;
+    camera.position.set(S.spawn.x+Math.cos(menuAng)*26,S.spawn.y+11+Math.sin(menuAng*.7)*2,S.spawn.z+Math.sin(menuAng)*26);
+    camera.lookAt(S.spawn.x,S.spawn.y+2,S.spawn.z);
+    if(camera.fov!==settings.fov){camera.fov=settings.fov;camera.updateProjectionMatrix()}
+    return;
+  }
+  const eye=pstate.sneak?1.45:1.62;
+  const hs=Math.hypot(player.vx,player.vz);
+  const bobA=settings.bob&&player.onGround&&hs>.5?Math.min(1,hs/4.3):0;
+  const bobY=Math.sin(pstate.bobPhase*2)*.045*bobA,bobX=Math.sin(pstate.bobPhase)*.02*bobA;
+  const shX=(Math.random()-.5)*pstate.shake*.14,shY=(Math.random()-.5)*pstate.shake*.14;
+  camera.position.set(player.x+bobX+shX,player.y+eye+bobY-pstate.landDip+shY,player.z);
+  camera.rotation.set(player.pitch,player.yaw,Math.sin(pstate.bobPhase)*.004*bobA);
+  if(Math.abs(camera.fov-pstate.fov)>.01){camera.fov=pstate.fov;camera.updateProjectionMatrix()}
+  updateHand(dt,pstate.bobPhase,bobA);
+}
 function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min((now-last)/1000,.1);last=now;
@@ -313,27 +335,7 @@ function frame(now){
   $('waterfx').style.opacity=pstate.underwater&&S.state==='playing'?1:0;
   renderer.render(scene,camera);
 }
-let menuAng=0;
-function updateCamera(dt){
-  if(S.state==='menu'||S.state==='loading'||S.state==='boot'){
-    menuAng+=dt*.05;
-    camera.position.set(S.spawn.x+Math.cos(menuAng)*26,S.spawn.y+11+Math.sin(menuAng*.7)*2,S.spawn.z+Math.sin(menuAng)*26);
-    camera.lookAt(S.spawn.x,S.spawn.y+2,S.spawn.z);
-    if(camera.fov!==settings.fov){camera.fov=settings.fov;camera.updateProjectionMatrix()}
-    return;
-  }
-  const eye=pstate.sneak?1.45:1.62;
-  const hs=Math.hypot(player.vx,player.vz);
-  const bobA=settings.bob&&player.onGround&&hs>.5?Math.min(1,hs/4.3):0;
-  const bobY=Math.sin(pstate.bobPhase*2)*.045*bobA,bobX=Math.sin(pstate.bobPhase)*.02*bobA;
-  const shX=(Math.random()-.5)*pstate.shake*.14,shY=(Math.random()-.5)*pstate.shake*.14;
-  camera.position.set(player.x+bobX+shX,player.y+eye+bobY-pstate.landDip+shY,player.z);
-  camera.rotation.set(player.pitch,player.yaw,Math.sin(pstate.bobPhase)*.004*bobA);
-  if(Math.abs(camera.fov-pstate.fov)>.01){camera.fov=pstate.fov;camera.updateProjectionMatrix()}
-  updateHand(dt,pstate.bobPhase,bobA);
-}
 
-/* ---------- boot ---------- */
 async function boot(){
   try{initRenderer($('c'))}catch(e){showError('WebGL недоступен в этом браузере.');return}
   initAtlasTexture();
