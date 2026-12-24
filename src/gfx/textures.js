@@ -8,6 +8,7 @@ export const T={GRASS_TOP:0,GRASS_SIDE:1,DIRT:2,STONE:3,COBBLE:4,SAND:5,LOG_S:6,
 export const TILE_NAMES=['Трава верх','Трава бок','Земля','Камень','Булыжник','Песок','Бревно бок','Бревно торец','Доски','Листва','Стекло','Кирпичи','Вода','Бедрок','Светокамень','Уголь','Железо','Алмазы','Снег','Снежный бок','Мак','Одуванчик','Высокая трава','Рука','Верстак верх','Верстак бок','Верстак лицо','Печь бок','Печь лицо','Печь верх','Сундук бок','Сундук лицо','Сундук верх','Кам. кирпичи','Печь (горит)'];
 const COLS=16,ROWS=3;
 export let TP=16;
+export function setTP(v){TP=clamp(v|0,8,128)}
 export const tiles=[];
 export const atlas=document.createElement('canvas');
 export let atlasTex=null;
@@ -68,7 +69,7 @@ export function rebuildAtlas(){
   if(atlasTex){atlasTex.image=atlas;atlasTex.needsUpdate=true}
 }
 export function initAtlasTexture(){
-  rebuildAtlas();
+  genProcedural();rebuildAtlas();
   atlasTex=new THREE.CanvasTexture(atlas);
   atlasTex.magFilter=THREE.NearestFilter;atlasTex.minFilter=THREE.NearestFilter;
   atlasTex.generateMipmaps=false;atlasTex.colorSpace=THREE.SRGBColorSpace;
@@ -105,11 +106,13 @@ export const crackCanvases=(()=>{
     out.push(c)}
   return out;
 })();
-/* --- item sprites --- */
 const spriteCache=new Map();
 function spriteCanvas(draw){const c=document.createElement('canvas');c.width=c.height=16;const g=c.getContext('2d');draw(g);return c}
 function px(g,x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
 function handle(g){for(let i=0;i<8;i++)px(g,3+i,13-i,2,2,i%2?'#7a5230':'#8d6039')}
+function toolType(id){if(id>=110&&id<=113)return'pickaxe';if(id>=114&&id<=117)return'axe';if(id>=118&&id<=121)return'shovel';return'sword'}
+function toolTierColor(id){return['#a9793f','#9a9a9a','#e2e2e2','#4aedd9'][id%4]}
+function shade(hex,f){const n=parseInt(hex.slice(1),16);const r=clamp(((n>>16)&255)*f,0,255)|0,g=clamp(((n>>8)&255)*f,0,255)|0,b=clamp((n&255)*f,0,255)|0;return`rgb(${r},${g},${b})`}
 export function itemSprite(id){
   if(spriteCache.has(id))return spriteCache.get(id);
   let c;
@@ -129,8 +132,4 @@ export function itemSprite(id){
   }
   spriteCache.set(id,c);return c;
 }
-function toolType(id){if(id>=110&&id<=113)return'pickaxe';if(id>=114&&id<=117)return'axe';if(id>=118&&id<=121)return'shovel';return'sword'}
-function toolTierColor(id){const i=id%4;return['#a9793f','#9a9a9a','#e2e2e2','#4aedd9'][i]}
-function shade(hex,f){const n=parseInt(hex.slice(1),16);const r=clamp(((n>>16)&255)*f,0,255)|0,g=clamp(((n>>8)&255)*f,0,255)|0,b=clamp((n&255)*f,0,255)|0;return`rgb(${r},${g},${b})`}
 export function clearSpriteCache(){spriteCache.clear()}
-export function setTP(v){TP=v}
