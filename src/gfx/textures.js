@@ -133,3 +133,4 @@ function toolType(id){if(id>=110&&id<=113)return'pickaxe';if(id>=114&&id<=117)re
 function toolTierColor(id){const i=id%4;return['#a9793f','#9a9a9a','#e2e2e2','#4aedd9'][i]}
 function shade(hex,f){const n=parseInt(hex.slice(1),16);const r=clamp(((n>>16)&255)*f,0,255)|0,g=clamp(((n>>8)&255)*f,0,255)|0,b=clamp((n&255)*f,0,255)|0;return`rgb(${r},${g},${b})`}
 export function clearSpriteCache(){spriteCache.clear()}
+export function setTP(v){TP=v}
